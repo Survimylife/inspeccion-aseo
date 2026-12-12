@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Inspección semanal de aseo y limpieza</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f4c81" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Inspección de aseo y limpieza</h1>
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <span id="estado-red" class="badge online">En línea</span>
+        <span id="estado-guardado" class="badge saved">Borrador protegido</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Cola de inspecciones finalizadas pendientes por subir -->
+    <section id="panel-pendientes" class="card warning-card hidden">
+      <div class="row-between">
+        <div>
+          <strong>Inspecciones finalizadas pendientes por subir:</strong>
+          <span id="contador-pendientes">0</span>
+        </div>
+        <button id="btn-sincronizar-todo" class="btn btn-primary">Sincronizar ahora</button>
+      </div>
+    </section>
+
+    <!-- 1. Información general -->
+    <section class="card">
+      <h2>Información general de inspección</h2>
+      <div class="grid-3">
+        <div class="field">
+          <label for="inspector">Personal asistencia técnica</label>
+          <select id="inspector">
+            <option value="Alejandro Diaz">Alejandro Díaz</option>
+            <option value="David Chavez">David Chávez</option>
+            <option value="Eddy Custodio">Eddy Custodio</option>
+            <option value="Nencer Solano">Nencer Solano</option>
+            <option value="Pablo Castellanos">Pablo Castellanos</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="estacion">Estación</label>
+          <select id="estacion">
+            <option value="T1">T1</option>
+            <option value="T2">T2</option>
+            <option value="T3">T3</option>
+            <option value="T4">T4</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fecha">Fecha de inspección</label>
+          <input type="date" id="fecha" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Evaluación de elementos -->
+    <section class="card">
+      <div class="row-between">
+        <h2>Evaluación de elementos</h2>
+        <small class="hint">0: Sin novedad | 1: Leve | 2: Sucio/desordenado | 3: Crítico</small>
+      </div>
+
+      <div id="lista-elementos" class="elementos-grid"></div>
+
+      <div class="resumen-box">
+        <div>
+          <span class="label">Calificación global</span>
+          <strong id="res-calificacion">100% - Excelente</strong>
+        </div>
+        <div>
+          <span class="label">Total fallas encontradas</span>
+          <strong id="res-fallas">0</strong>
+        </div>
+        <div>
+          <span class="label">Elemento de mayor criticidad</span>
+          <strong id="res-critico">Ninguno</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Observaciones generales y registro fotográfico -->
+    <section class="card">
+      <div class="row-between">
+        <h2>Observaciones generales y fotos</h2>
+        <button id="btn-agregar-hallazgo" class="btn btn-primary">+ Agregar hallazgo</button>
+      </div>
+      <p class="hint">Usa el micrófono del teclado de la tablet para dictar por voz o escribe con el S Pen.</p>
+
+      <div id="lista-hallazgos"></div>
+    </section>
+
+    <!-- Acciones finales -->
+    <section class="actions-bar">
+      <button id="btn-limpiar" class="btn btn-danger">Limpiar formulario</button>
+      <button id="btn-guardar-enviar" class="btn btn-success btn-lg">Finalizar y enviar a la nube</button>
+    </section>
+  </main>
+
+  <!-- Modal para recortar foto con control de proporción -->
+  <div id="modal-recorte" class="modal hidden">
+    <div class="modal-content">
+      <div class="row-between" style="margin-bottom: 10px;">
+        <h3 style="margin: 0;">Recortar y ajustar foto</h3>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-sec btn-aspect" data-ratio="NaN">Libre</button>
+          <button type="button" class="btn btn-sec btn-aspect" data-ratio="1.3333">4:3</button>
+          <button type="button" class="btn btn-sec btn-aspect" data-ratio="1">1:1</button>
+          <button type="button" class="btn btn-sec btn-aspect" data-ratio="1.7777">16:9</button>
+        </div>
+      </div>
+      <div class="crop-container">
+        <img id="imagen-a-recortar" src="" alt="Vista previa" />
+      </div>
+      <div class="modal-actions">
+        <button id="btn-rotar-izq" class="btn btn-sec">↺ Rotar</button>
+        <button id="btn-cancelar-recorte" class="btn btn-danger">Cancelar</button>
+        <button id="btn-confirmar-recorte" class="btn btn-success">Confirmar recorte</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
