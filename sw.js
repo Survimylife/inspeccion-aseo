@@ -1,4 +1,4 @@
-const CACHE_NAME = 'inspeccion-aseo-v3';
+const CACHE_NAME = 'inspeccion-aseo-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const ASSETS = [
   './manifest.json',
   'https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js',
-  'https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js'
+  'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
 ];
 
 self.addEventListener('install', (e) => {

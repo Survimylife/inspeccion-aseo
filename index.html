@@ -47,17 +47,22 @@
           </select>
         </div>
         <div class="field">
-          <label for="estacion">Estación</label>
-          <select id="estacion">
-            <option value="T1">T1</option>
-            <option value="T2">T2</option>
-            <option value="T3">T3</option>
-            <option value="T4">T4</option>
-          </select>
+          <label>Estación</label>
+          <input type="hidden" id="estacion" value="T1" />
+          <div id="selector-estaciones" class="estaciones-grid">
+            <button type="button" class="estacion-btn pendiente active" data-est="T1">T1</button>
+            <button type="button" class="estacion-btn pendiente" data-est="T2">T2</button>
+            <button type="button" class="estacion-btn pendiente" data-est="T3">T3</button>
+            <button type="button" class="estacion-btn pendiente" data-est="T4">T4</button>
+          </div>
         </div>
         <div class="field">
           <label for="fecha">Fecha de inspección</label>
-          <input type="date" id="fecha" />
+          <input type="text" id="fecha" readonly required />
+        </div>
+        <div class="field">
+          <label for="semana">Semana</label>
+          <input type="text" id="semana" readonly required />
         </div>
       </div>
     </section>
@@ -66,7 +71,7 @@
     <section class="card">
       <div class="row-between">
         <h2>Evaluación de elementos</h2>
-        <small class="hint">0: Sin novedad | 1: Leve | 2: Sucio/desordenado | 3: Crítico</small>
+        <small class="hint"> <b>0:</b> Sin novedad | <b>1:</b> Leve | <b>2:</b> Sucio/desordenado | <b>3:</b> Crítico</small>
       </div>
 
       <div id="lista-elementos" class="elementos-grid"></div>
@@ -77,11 +82,11 @@
           <strong id="res-calificacion">100% - Excelente</strong>
         </div>
         <div>
-          <span class="label">Total fallas encontradas</span>
+          <span class="label">Total de fallas encontradas</span>
           <strong id="res-fallas">0</strong>
         </div>
         <div>
-          <span class="label">Elemento de mayor criticidad</span>
+          <span class="label">Elementos de mayor criticidad</span>
           <strong id="res-critico">Ninguno</strong>
         </div>
       </div>
@@ -90,18 +95,17 @@
     <!-- 3. Observaciones generales y registro fotográfico -->
     <section class="card">
       <div class="row-between">
-        <h2>Observaciones generales y fotos</h2>
-        <button id="btn-agregar-hallazgo" class="btn btn-primary">+ Agregar hallazgo</button>
+        <h2>Observaciones generales y registro fotográfico</h2>
+        <button id="btn-agregar-hallazgo" class="btn btn-primary">+ Agregar observación</button>
       </div>
-      <p class="hint">Usa el micrófono del teclado de la tablet para dictar por voz o escribe con el S Pen.</p>
 
       <div id="lista-hallazgos"></div>
     </section>
 
     <!-- Acciones finales -->
     <section class="actions-bar">
-      <button id="btn-limpiar" class="btn btn-danger">Limpiar formulario</button>
-      <button id="btn-guardar-enviar" class="btn btn-success btn-lg">Finalizar y enviar a la nube</button>
+      <button id="btn-limpiar" class="btn btn-danger">Limpiar</button>
+      <button id="btn-guardar-enviar" class="btn btn-success btn-lg">Finalizar</button>
     </section>
   </main>
 
@@ -109,26 +113,21 @@
   <div id="modal-recorte" class="modal hidden">
     <div class="modal-content">
       <div class="row-between" style="margin-bottom: 10px;">
-        <h3 style="margin: 0;">Recortar y ajustar foto</h3>
-        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-sec btn-aspect" data-ratio="NaN">Libre</button>
-          <button type="button" class="btn btn-sec btn-aspect" data-ratio="1.3333">4:3</button>
-          <button type="button" class="btn btn-sec btn-aspect" data-ratio="1">1:1</button>
-          <button type="button" class="btn btn-sec btn-aspect" data-ratio="1.7777">16:9</button>
-        </div>
+        <h3 style="margin: 0;">Centrar foto</h3>
+        <small class="hint">Haz zoom o desliza para centrar la foto</small>
       </div>
       <div class="crop-container">
         <img id="imagen-a-recortar" src="" alt="Vista previa" />
       </div>
-      <div class="modal-actions">
-        <button id="btn-rotar-izq" class="btn btn-sec">↺ Rotar</button>
-        <button id="btn-cancelar-recorte" class="btn btn-danger">Cancelar</button>
-        <button id="btn-confirmar-recorte" class="btn btn-success">Confirmar recorte</button>
+      <div class="modal-actions" style="justify-content: center;">
+        <button type="button" id="btn-cancelar-recorte" class="btn btn-danger">Cancelar</button>
+        <button type="button" id="btn-confirmar-recorte" class="btn btn-success">Confirmar</button>
       </div>
     </div>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
