@@ -65,10 +65,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         colapsado: Boolean(h.colapsado)
       }));
     } else {
-      agregarHallazgo(false, false);
+      inicializarHallazgosPorDefecto();
     }
   } else {
-    agregarHallazgo(false, false);
+    inicializarHallazgosPorDefecto();
   }
 
   recalcularFallasPorElemento();
@@ -514,6 +514,18 @@ function actualizarResumen() {
   }
 }
 
+function inicializarHallazgosPorDefecto() {
+  hallazgos = CATEGORIAS_OBSERVACION.map((categoria, idx) => ({
+    id: Date.now() + idx + Math.random(),
+    elemento: categoria,
+    tipoMosaico: 'vertical_3',
+    fallas: 0,
+    descripcion: '',
+    fotos: [],
+    colapsado: true
+  }));
+}
+
 // =========================================================================
 // HALLAZGOS, CONTADOR POR OBSERVACIÓN, RECORTE Y VISOR DE FOTOS
 // =========================================================================
@@ -787,6 +799,75 @@ function renderizarHallazgos() {
   });
 }
 
+// =========================================================================
+// VISOR DE FOTOS EN PANTALLA COMPLETA
+// =========================================================================
+function abrirVisorFoto(hIdx, fIdx) {
+  const fotos = hallazgos[hIdx]?.fotos || [];
+  if (!fotos.length) return;
+  visorEstado = { hIdx, fIdx };
+  actualizarVisorFoto();
+  document.getElementById('modal-visor').classList.remove('hidden');
+}
+
+function actualizarVisorFoto() {
+  const fotos = hallazgos[visorEstado.hIdx]?.fotos || [];
+  if (!fotos.length) {
+    cerrarVisorFoto();
+    return;
+  }
+  const total = fotos.length;
+  visorEstado.fIdx = (visorEstado.fIdx + total) % total;
+  document.getElementById('imagen-visor').src = fotos[visorEstado.fIdx];
+  document.getElementById('visor-contador').textContent = `${visorEstado.fIdx + 1} / ${total}`;
+
+  const mostrarFlechas = total > 1;
+  document.getElementById('btn-visor-anterior').classList.toggle('hidden', !mostrarFlechas);
+  document.getElementById('btn-visor-siguiente').classList.toggle('hidden', !mostrarFlechas);
+}
+
+function cerrarVisorFoto() {
+  document.getElementById('modal-visor').classList.add('hidden');
+  document.getElementById('imagen-visor').src = '';
+  visorEstado = { hIdx: null, fIdx: 0 };
+}
+
+// =========================================================================
+// RECORTE DE FOTOS
+// =========================================================================
+function abrirModalRecorte(file) {
+  const hallazgo = hallazgos[hallazgoRecorteActual];
+  const configMosaico = TIPOS_MOSAICO[hallazgo?.tipoMosaico] || TIPOS_MOSAICO.vertical_3;
+
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = document.getElementById('imagen-a-recortar');
+    img.src = ev.target.result;
+    document.getElementById('modal-recorte').classList.remove('hidden');
+
+    if (cropper) cropper.destroy();
+    cropper = new Cropper(img, {
+      aspectRatio: configMosaico.aspectRatio,
+      viewMode: 1,
+      dragMode: 'move',
+      autoCropArea: 0.95,
+      cropBoxResizable: false,
+      cropBoxMovable: false,
+      toggleDragModeOnDblclick: false,
+      responsive: true
+    });
+  };
+  reader.readAsDataURL(file);
+}
+
+function cerrarModalRecorte() {
+  document.getElementById('modal-recorte').classList.add('hidden');
+  if (cropper) {
+    cropper.destroy();
+    cropper = null;
+  }
+}
+
 async function confirmarRecorte() {
   if (!cropper || hallazgoRecorteActual === null) return;
   const hallazgo = hallazgos[hallazgoRecorteActual];
@@ -1048,8 +1129,8 @@ async function reiniciarFormulario() {
   seleccionarEstacionUI(siguientePendiente, false);
 
   estadoElementos = ELEMENTOS_BASE.map((nombre) => ({ nombre, calificacion: 0, fallas: 0 }));
-  hallazgos = [];
-  agregarHallazgo(false, false);
+  inicializarHallazgosPorDefecto();
+  renderizarHallazgos();
   renderizarElementos();
   actualizarResumen();
 }
