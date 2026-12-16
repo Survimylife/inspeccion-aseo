@@ -33,7 +33,7 @@
     </section>
 
     <!-- 1. Información general -->
-    <section class="card">
+    <section id="seccion-info" class="card">
       <h2>Información general de inspección</h2>
       <div class="grid-3">
         <div class="field">
@@ -68,10 +68,10 @@
     </section>
 
     <!-- 2. Evaluación de elementos -->
-    <section class="card">
+    <section id="seccion-evaluacion" class="card">
       <div class="row-between">
         <h2>Evaluación de elementos</h2>
-        <small class="hint"> <b>0:</b> Sin novedad | <b>1:</b> Leve | <b>2:</b> Sucio/desordenado | <b>3:</b> Crítico</small>
+        <small class="hint"><b>0:</b> Sin novedad | <b>1:</b> Leve | <b>2:</b> Sucio/desordenado | <b>3:</b> Crítico</small>
       </div>
 
       <div id="lista-elementos" class="elementos-grid"></div>
@@ -93,21 +93,45 @@
     </section>
 
     <!-- 3. Observaciones generales y registro fotográfico -->
-    <section class="card">
+    <section id="seccion-observaciones" class="card">
       <div class="row-between">
         <h2>Observaciones generales y registro fotográfico</h2>
-        <button id="btn-agregar-hallazgo" class="btn btn-primary">+ Agregar observación</button>
+        <button type="button" id="btn-agregar-hallazgo" class="btn btn-primary">+ Agregar observación</button>
       </div>
 
       <div id="lista-hallazgos"></div>
+
+      <div style="margin-top: 16px; display: flex; justify-content: center;">
+        <button type="button" id="btn-agregar-hallazgo-abajo" class="btn btn-primary">+ Agregar observación</button>
+      </div>
     </section>
 
     <!-- Acciones finales -->
-    <section class="actions-bar">
+    <section id="seccion-acciones" class="actions-bar">
       <button id="btn-limpiar" class="btn btn-danger">Limpiar</button>
       <button id="btn-guardar-enviar" class="btn btn-success btn-lg">Finalizar</button>
     </section>
   </main>
+
+  <!-- Panel flotante colapsable de acceso rápido -->
+  <!-- Panel flotante colapsable de acceso rápido -->
+  <div id="panel-flotante" class="floating-dock">
+    <div id="panel-flotante-cuerpo" class="floating-body hidden">
+      <div id="float-desglose-grid" class="floating-desglose-grid"></div>
+      <div class="floating-total-row">
+        <span>Total de fallas:</span>
+        <strong id="float-fallas">0</strong>
+      </div>
+      <button type="button" id="btn-float-agregar" class="btn btn-primary btn-sm">+ Observación</button>
+      <div class="floating-nav">
+        <button type="button" id="btn-ir-arriba" class="btn btn-sec btn-sm">↑ Evaluación</button>
+        <button type="button" id="btn-ir-abajo" class="btn btn-sec btn-sm">↓ Finalizar</button>
+      </div>
+    </div>
+    <button type="button" id="btn-toggle-flotante" class="floating-toggle" aria-expanded="false">
+      Panel rápido ▲
+    </button>
+  </div>
 
   <!-- Modal para recortar foto con control de proporción -->
   <div id="modal-recorte" class="modal hidden">
@@ -122,6 +146,21 @@
       <div class="modal-actions" style="justify-content: center;">
         <button type="button" id="btn-cancelar-recorte" class="btn btn-danger">Cancelar</button>
         <button type="button" id="btn-confirmar-recorte" class="btn btn-success">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal visor de foto en pantalla completa -->
+  <div id="modal-visor" class="modal hidden">
+    <div class="visor-content">
+      <div class="visor-topbar">
+        <span id="visor-contador" style="color: #fff; font-weight: 700;">1 / 1</span>
+        <button type="button" id="btn-cerrar-visor" class="btn btn-danger btn-sm">Cerrar ×</button>
+      </div>
+      <div class="visor-stage">
+        <button type="button" id="btn-visor-anterior" class="visor-nav-btn" aria-label="Anterior">‹</button>
+        <img id="imagen-visor" src="" alt="Vista ampliada" />
+        <button type="button" id="btn-visor-siguiente" class="visor-nav-btn" aria-label="Siguiente">›</button>
       </div>
     </div>
   </div>

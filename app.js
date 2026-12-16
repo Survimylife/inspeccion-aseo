@@ -41,6 +41,7 @@ let hallazgos = [];
 let cropper = null;
 let hallazgoRecorteActual = null;
 let timerAutoguardado = null;
+let visorEstado = { hIdx: null, fIdx: 0 };
 
 // =========================================================================
 // INICIALIZACIÓN Y RECUPERACIÓN DE BORRADOR
@@ -58,14 +59,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       estadoElementos = borradorRecuperado.elementos;
     }
     if (Array.isArray(borradorRecuperado.hallazgos) && borradorRecuperado.hallazgos.length > 0) {
-      hallazgos = borradorRecuperado.hallazgos;
+      hallazgos = borradorRecuperado.hallazgos.map((h) => ({
+        ...h,
+        fallas: Math.max(0, Number(h.fallas) || 0),
+        colapsado: Boolean(h.colapsado)
+      }));
     } else {
-      agregarHallazgo(false);
+      agregarHallazgo(false, false);
     }
   } else {
-    agregarHallazgo(false);
+    agregarHallazgo(false, false);
   }
 
+  recalcularFallasPorElemento();
   renderizarElementos();
   renderizarHallazgos();
   actualizarResumen();
@@ -88,7 +94,6 @@ function procesarConfiguracionInicial() {
     localStorage.setItem('token_equipo_aseo', tokenParam.trim());
   }
 
-  // Limpia los parámetros de la barra de direcciones para no dejarlos a la vista
   if (urlParam || tokenParam) {
     const urlLimpia = window.location.origin + window.location.pathname;
     window.history.replaceState({}, document.title, urlLimpia);
@@ -111,8 +116,8 @@ function obtenerFechaHoyDMY() {
 
 function obtenerSemanaISO(fecha = new Date()) {
   const f = new Date(Date.UTC(fecha.getFullYear(), fecha.getMonth(), fecha.getDate()));
-  const diaSemana = f.getUTCDay() || 7; // Convierte domingo (0) en 7
-  f.setUTCDate(f.getUTCDate() + 4 - diaSemana); // Mueve al jueves de esa misma semana
+  const diaSemana = f.getUTCDay() || 7;
+  f.setUTCDate(f.getUTCDate() + 4 - diaSemana);
   const inicioAnio = new Date(Date.UTC(f.getUTCFullYear(), 0, 1));
   const numSemana = Math.ceil((((f - inicioAnio) / 86400000) + 1) / 7);
   return {
@@ -260,7 +265,12 @@ function programarAutoguardado() {
   timerAutoguardado = setTimeout(async () => {
     await guardarBorradorLocal();
     if (badge) {
-      const hora = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'});
+      const hora = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+      });
       badge.textContent = `Borrador guardado (${hora})`;
     }
   }, 250);
@@ -351,7 +361,27 @@ async function actualizarContadorPendientes() {
 // =========================================================================
 // EVALUACIÓN DE ELEMENTOS Y CÁLCULO DE INDICADORES
 // =========================================================================
+function recalcularFallasPorElemento() {
+  const conteos = {};
+  ELEMENTOS_BASE.forEach((nombre) => {
+    conteos[nombre] = 0;
+  });
+
+  hallazgos.forEach((h) => {
+    const cat = h.elemento;
+    const cant = Math.max(0, Number(h.fallas) || 0);
+    if (Object.prototype.hasOwnProperty.call(conteos, cat)) {
+      conteos[cat] += cant;
+    }
+  });
+
+  estadoElementos.forEach((el) => {
+    el.fallas = conteos[el.nombre] || 0;
+  });
+}
+
 function renderizarElementos() {
+  recalcularFallasPorElemento();
   const contenedor = document.getElementById('lista-elementos');
   contenedor.innerHTML = '';
 
@@ -369,10 +399,8 @@ function renderizarElementos() {
             )
             .join('')}
         </div>
-        <div class="fallas-counter">
-          <button type="button" class="btn-menos" data-idx="${idx}">-</button>
-          <input type="number" min="0" value="${el.fallas}" data-idx="${idx}" class="input-fallas" />
-          <button type="button" class="btn-mas" data-idx="${idx}">+</button>
+        <div class="fallas-badge-total ${el.fallas > 0 ? 'tiene-fallas' : ''}">
+          Fallas: ${el.fallas}
         </div>
       </div>
     `;
@@ -385,47 +413,6 @@ function renderizarElementos() {
       const val = Number(e.target.dataset.val);
       estadoElementos[idx].calificacion = val;
 
-      if (val > 0 && estadoElementos[idx].fallas === 0) {
-        estadoElementos[idx].fallas = 1;
-      } else if (val === 0) {
-        estadoElementos[idx].fallas = 0;
-      }
-
-      renderizarElementos();
-      actualizarResumen();
-      programarAutoguardado();
-    });
-  });
-
-  contenedor.querySelectorAll('.btn-menos').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const idx = Number(e.target.dataset.idx);
-      const minimoFallas = estadoElementos[idx].calificacion > 0 ? 1 : 0;
-      if (estadoElementos[idx].fallas > minimoFallas) {
-        estadoElementos[idx].fallas--;
-      }
-      renderizarElementos();
-      actualizarResumen();
-      programarAutoguardado();
-    });
-  });
-
-  contenedor.querySelectorAll('.btn-mas').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const idx = Number(e.target.dataset.idx);
-      estadoElementos[idx].fallas++;
-      renderizarElementos();
-      actualizarResumen();
-      programarAutoguardado();
-    });
-  });
-
-  contenedor.querySelectorAll('.input-fallas').forEach((inp) => {
-    inp.addEventListener('change', (e) => {
-      const idx = Number(e.target.dataset.idx);
-      const minimoFallas = estadoElementos[idx].calificacion > 0 ? 1 : 0;
-      const valorIngresado = Number(e.target.value) || 0;
-      estadoElementos[idx].fallas = Math.max(minimoFallas, valorIngresado);
       renderizarElementos();
       actualizarResumen();
       programarAutoguardado();
@@ -433,7 +420,35 @@ function renderizarElementos() {
   });
 }
 
+function formatearListaCriticos(criticosRaw) {
+  if (!criticosRaw) return 'Ninguno';
+
+  const items = Array.isArray(criticosRaw)
+    ? criticosRaw.map((x) => String(x).trim()).filter(Boolean)
+    : String(criticosRaw).split(',').map((x) => x.trim()).filter(Boolean);
+
+  if (items.length === 0 || (items.length === 1 && items[0].toLowerCase() === 'ninguno')) {
+    return 'Ninguno';
+  }
+
+  const formateados = items.map((texto, idx) => {
+    const normalizado = texto
+      .split(/\s+/)
+      .map((p) => (p.length > 1 && p === p.toUpperCase() ? p : p.toLowerCase()))
+      .join(' ');
+
+    return idx === 0
+      ? normalizado.charAt(0).toUpperCase() + normalizado.slice(1)
+      : normalizado;
+  });
+
+  if (formateados.length === 1) return formateados[0];
+  if (formateados.length === 2) return `${formateados[0]} y ${formateados[1]}`;
+  return `${formateados.slice(0, -1).join(', ')} y ${formateados[formateados.length - 1]}`;
+}
+
 function calcularResultados() {
+  recalcularFallasPorElemento();
   const sumaCalif = estadoElementos.reduce((acc, el) => acc + el.calificacion, 0);
   const maxPuntos = estadoElementos.length * 3;
   const porcentaje = Math.round((1 - sumaCalif / maxPuntos) * 100);
@@ -462,33 +477,69 @@ function calcularResultados() {
       .sort((a, b) => b.indiceCriticidad - a.indiceCriticidad);
 
     if (elementosCriticos.length > 0) {
-      criticos = elementosCriticos.map((e) => e.nombre).join(', ');
+      criticos = formatearListaCriticos(elementosCriticos.map((e) => e.nombre));
     }
   }
 
   return { porcentaje, categoria, totalFallas, criticos };
 }
 
+const ETIQUETAS_CORTAS_FLOTANTE = {
+  'Componentes EEM': 'Comp. EEM'
+};
+
 function actualizarResumen() {
   const { porcentaje, categoria, totalFallas, criticos } = calcularResultados();
   document.getElementById('res-calificacion').textContent = `${porcentaje}% - ${categoria}`;
   document.getElementById('res-fallas').textContent = totalFallas;
   document.getElementById('res-critico').textContent = criticos;
+
+  const floatFallas = document.getElementById('float-fallas');
+  if (floatFallas) floatFallas.textContent = totalFallas;
+
+  const floatGrid = document.getElementById('float-desglose-grid');
+  if (floatGrid) {
+    floatGrid.innerHTML = estadoElementos
+      .map((el) => {
+        const nombreCorto = ETIQUETAS_CORTAS_FLOTANTE[el.nombre] || el.nombre;
+        const tieneFallas = el.fallas > 0;
+        return `
+          <div class="float-cat-item ${tieneFallas ? 'activa' : ''}">
+            <span>${nombreCorto}:</span>
+            <strong>${el.fallas}</strong>
+          </div>
+        `;
+      })
+      .join('');
+  }
 }
 
 // =========================================================================
-// HALLAZGOS, DICTADO POR VOZ/S-PEN Y RECORTE DE FOTOS
+// HALLAZGOS, CONTADOR POR OBSERVACIÓN, RECORTE Y VISOR DE FOTOS
 // =========================================================================
-function agregarHallazgo(guardar = true) {
-  hallazgos.push({
+function agregarHallazgo(guardar = true, enfocarNueva = true) {
+  const nuevoHallazgo = {
     id: Date.now() + Math.random(),
     elemento: ELEMENTOS_BASE[0],
     tipoMosaico: 'vertical_3',
+    fallas: 0,
     descripcion: '',
-    fotos: []
-  });
+    fotos: [],
+    colapsado: false
+  };
+  hallazgos.push(nuevoHallazgo);
   renderizarHallazgos();
+  renderizarElementos();
+  actualizarResumen();
   if (guardar) programarAutoguardado();
+
+  if (enfocarNueva) {
+    const tarjetas = document.querySelectorAll('#lista-hallazgos .hallazgo-card');
+    const ultima = tarjetas[tarjetas.length - 1];
+    if (ultima) {
+      ultima.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
 }
 
 function renderizarHallazgos() {
@@ -498,74 +549,123 @@ function renderizarHallazgos() {
   hallazgos.forEach((h, idx) => {
     const tipoActual = TIPOS_MOSAICO[h.tipoMosaico] ? h.tipoMosaico : 'vertical_3';
     h.tipoMosaico = tipoActual;
+    const esOtros = h.elemento === 'Otros';
+    h.fallas = esOtros ? 0 : Math.max(0, Number(h.fallas) || 0);
+
     const configMosaico = TIPOS_MOSAICO[tipoActual];
     const limiteAlcanzado = h.fotos.length >= configMosaico.maxFotos;
     const claseThumb = tipoActual === 'horizontal_2' ? 'foto-thumb horizontal' : 'foto-thumb vertical';
+    const estaColapsado = Boolean(h.colapsado);
+
+    const textoResumen = esOtros
+      ? `${h.elemento} · ${h.fotos.length} fotos`
+      : `${h.elemento} · ${h.fallas} fallas · ${h.fotos.length} fotos`;
 
     const card = document.createElement('div');
     card.className = 'hallazgo-card';
     card.innerHTML = `
-      <div class="hallazgo-titulo">Observación #${idx + 1}</div>
-      <div class="hallazgo-controles">
-        <div class="hallazgo-fila">
-          <select class="sel-elemento-hallazgo" data-idx="${idx}">
-            ${CATEGORIAS_OBSERVACION.map(
-              (el) => `<option value="${el}" ${h.elemento === el ? 'selected' : ''}>${el}</option>`
-            ).join('')}
-          </select>
-          <button type="button" class="btn btn-danger btn-del-hallazgo" data-idx="${idx}">Eliminar</button>
-        </div>
-        <div class="hallazgo-fila">
-          <select class="sel-mosaico-hallazgo" data-idx="${idx}">
-            ${Object.entries(TIPOS_MOSAICO)
-              .map(
-                ([clave, cfg]) =>
-                  `<option value="${clave}" ${tipoActual === clave ? 'selected' : ''}>${cfg.etiqueta}</option>`
-              )
-              .join('')}
-          </select>
-        </div>
+      <div class="hallazgo-titulo-bar" data-idx="${idx}" title="Toca para plegar o desplegar">
+        <span class="hallazgo-titulo">${estaColapsado ? '▶' : '▼'} Observación #${idx + 1}</span>
+        <span class="hallazgo-resumen-pill">${textoResumen}</span>
       </div>
-      <textarea class="txt-desc" data-idx="${idx}" placeholder="Ingresa la descripción de las observaciones">${h.descripcion}</textarea>
-      ${
-        limiteAlcanzado
-          ? `<div class="hint" style="margin-top: 10px; text-align: center;">Máximo de ${configMosaico.maxFotos} fotos alcanzado para este mosaico.</div>`
-          : `<div style="margin-top: 10px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
-              <label class="btn btn-sec">
-                📷 Tomar foto
-                <input type="file" accept="image/*" capture="environment" class="inp-foto" data-idx="${idx}" hidden />
-              </label>
-              <label class="btn btn-sec">
-                🖼️ Adjuntar foto
-                <input type="file" accept="image/*" class="inp-foto" data-idx="${idx}" hidden />
-              </label>
-            </div>`
-      }
-      <div class="hint" style="margin-top: 6px; text-align: center;">
-        Fotos adjuntas: ${h.fotos.length} / ${configMosaico.maxFotos} (mínimo 1)
-      </div>
-      <div class="fotos-preview">
-        ${h.fotos
-          .map(
-            (foto, fIdx) => `
-          <div class="${claseThumb}">
-            <img src="${foto}" alt="Foto ${fIdx + 1}" />
-            <button type="button" class="btn-del-foto" data-hidx="${idx}" data-fidx="${fIdx}">×</button>
-          </div>`
-          )
-          .join('')}
+
+      <div class="hallazgo-cuerpo ${estaColapsado ? 'colapsado' : ''}">
+        <div class="hallazgo-controles">
+          <div class="hallazgo-fila">
+            <select class="sel-elemento-hallazgo" data-idx="${idx}">
+              ${CATEGORIAS_OBSERVACION.map(
+                (el) => `<option value="${el}" ${h.elemento === el ? 'selected' : ''}>${el}</option>`
+              ).join('')}
+            </select>
+            <button type="button" class="btn btn-danger btn-del-hallazgo" data-idx="${idx}">Eliminar</button>
+          </div>
+          <div class="hallazgo-fila">
+            <select class="sel-mosaico-hallazgo" data-idx="${idx}">
+              ${Object.entries(TIPOS_MOSAICO)
+                .map(
+                  ([clave, cfg]) =>
+                    `<option value="${clave}" ${tipoActual === clave ? 'selected' : ''}>${cfg.etiqueta}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          ${
+            esOtros
+              ? ''
+              : `<div class="hallazgo-fallas-row">
+                  <span>Cantidad de fallas:</span>
+                  <div class="fallas-counter">
+                    <button type="button" class="btn-hallazgo-menos" data-idx="${idx}">-</button>
+                    <input type="number" min="0" value="${h.fallas}" data-idx="${idx}" class="inp-hallazgo-fallas" />
+                    <button type="button" class="btn-hallazgo-mas" data-idx="${idx}">+</button>
+                  </div>
+                </div>`
+          }
+        </div>
+
+        <textarea class="txt-desc" data-idx="${idx}" placeholder="Ingresa la descripción de las observaciones">${h.descripcion}</textarea>
+
+        ${
+          limiteAlcanzado
+            ? `<div class="hint" style="margin-top: 10px; text-align: center;">Máximo de ${configMosaico.maxFotos} fotos alcanzado para este mosaico.</div>`
+            : `<div style="margin-top: 10px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+                <label class="btn btn-sec">
+                  📷 Tomar foto
+                  <input type="file" accept="image/*" capture="environment" class="inp-foto" data-idx="${idx}" hidden />
+                </label>
+                <label class="btn btn-sec">
+                  🖼️ Adjuntar foto
+                  <input type="file" accept="image/*" class="inp-foto" data-idx="${idx}" hidden />
+                </label>
+              </div>`
+        }
+
+        <div class="hint" style="margin-top: 6px; text-align: center;">
+          Fotos adjuntas: ${h.fotos.length} / ${configMosaico.maxFotos} (mínimo 1)
+        </div>
+
+        <div class="fotos-preview">
+          ${h.fotos
+            .map(
+              (foto, fIdx) => `
+              <div class="${claseThumb}" data-hidx="${idx}" data-fidx="${fIdx}">
+                <img src="${foto}" alt="Foto ${fIdx + 1}" />
+                <button type="button" class="btn-del-foto" data-hidx="${idx}" data-fidx="${fIdx}">×</button>
+              </div>`
+            )
+            .join('')}
+        </div>
       </div>
     `;
     contenedor.appendChild(card);
   });
 
-  contenedor.querySelectorAll('.sel-elemento-hallazgo').forEach((sel) => {
-    sel.addEventListener('change', (e) => {
-      hallazgos[Number(e.target.dataset.idx)].elemento = e.target.value;
+  // Plegar / desplegar tarjeta
+  contenedor.querySelectorAll('.hallazgo-titulo-bar').forEach((bar) => {
+    bar.addEventListener('click', (e) => {
+      const idx = Number(e.currentTarget.dataset.idx);
+      hallazgos[idx].colapsado = !hallazgos[idx].colapsado;
+      renderizarHallazgos();
       programarAutoguardado();
     });
   });
 
+  // Cambio de categoría
+  contenedor.querySelectorAll('.sel-elemento-hallazgo').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      const idx = Number(e.target.dataset.idx);
+      hallazgos[idx].elemento = e.target.value;
+      if (e.target.value === 'Otros') {
+        hallazgos[idx].fallas = 0;
+      }
+      renderizarHallazgos();
+      renderizarElementos();
+      actualizarResumen();
+      programarAutoguardado();
+    });
+  });
+
+  // Cambio de mosaico
   contenedor.querySelectorAll('.sel-mosaico-hallazgo').forEach((sel) => {
     sel.addEventListener('change', (e) => {
       const idx = Number(e.target.dataset.idx);
@@ -589,6 +689,44 @@ function renderizarHallazgos() {
     });
   });
 
+  // Contadores individuales de fallas por observación
+  contenedor.querySelectorAll('.btn-hallazgo-menos').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = Number(e.target.dataset.idx);
+      if (hallazgos[idx].fallas > 0) {
+        hallazgos[idx].fallas--;
+      }
+      renderizarHallazgos();
+      renderizarElementos();
+      actualizarResumen();
+      programarAutoguardado();
+    });
+  });
+
+  contenedor.querySelectorAll('.btn-hallazgo-mas').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = Number(e.target.dataset.idx);
+      hallazgos[idx].fallas++;
+      renderizarHallazgos();
+      renderizarElementos();
+      actualizarResumen();
+      programarAutoguardado();
+    });
+  });
+
+  contenedor.querySelectorAll('.inp-hallazgo-fallas').forEach((inp) => {
+    inp.addEventListener('change', (e) => {
+      const idx = Number(e.target.dataset.idx);
+      const valorIngresado = Number(e.target.value) || 0;
+      hallazgos[idx].fallas = Math.max(0, valorIngresado);
+      renderizarHallazgos();
+      renderizarElementos();
+      actualizarResumen();
+      programarAutoguardado();
+    });
+  });
+
+  // Descripción
   contenedor.querySelectorAll('.txt-desc').forEach((txt) => {
     txt.addEventListener('input', (e) => {
       hallazgos[Number(e.target.dataset.idx)].descripcion = e.target.value;
@@ -596,14 +734,18 @@ function renderizarHallazgos() {
     });
   });
 
+  // Eliminar observación
   contenedor.querySelectorAll('.btn-del-hallazgo').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       hallazgos.splice(Number(e.target.dataset.idx), 1);
       renderizarHallazgos();
+      renderizarElementos();
+      actualizarResumen();
       programarAutoguardado();
     });
   });
 
+  // Adjuntar / tomar foto
   contenedor.querySelectorAll('.inp-foto').forEach((inp) => {
     inp.addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -622,8 +764,20 @@ function renderizarHallazgos() {
     });
   });
 
+  // Abrir visor al tocar la miniatura de foto
+  contenedor.querySelectorAll('.foto-thumb').forEach((thumb) => {
+    thumb.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-del-foto')) return;
+      const hIdx = Number(thumb.dataset.hidx);
+      const fIdx = Number(thumb.dataset.fidx);
+      abrirVisorFoto(hIdx, fIdx);
+    });
+  });
+
+  // Eliminar foto
   contenedor.querySelectorAll('.btn-del-foto').forEach((btn) => {
     btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       const hIdx = Number(e.target.dataset.hidx);
       const fIdx = Number(e.target.dataset.fidx);
       hallazgos[hIdx].fotos.splice(fIdx, 1);
@@ -631,39 +785,6 @@ function renderizarHallazgos() {
       programarAutoguardado();
     });
   });
-}
-
-function abrirModalRecorte(file) {
-  const hallazgo = hallazgos[hallazgoRecorteActual];
-  const configMosaico = TIPOS_MOSAICO[hallazgo?.tipoMosaico] || TIPOS_MOSAICO.vertical_3;
-
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    const img = document.getElementById('imagen-a-recortar');
-    img.src = ev.target.result;
-    document.getElementById('modal-recorte').classList.remove('hidden');
-
-    if (cropper) cropper.destroy();
-    cropper = new Cropper(img, {
-      aspectRatio: configMosaico.aspectRatio,
-      viewMode: 1,
-      dragMode: 'move',
-      autoCropArea: 0.95,
-      cropBoxResizable: false,
-      cropBoxMovable: false,
-      toggleDragModeOnDblclick: false,
-      responsive: true
-    });
-  };
-  reader.readAsDataURL(file);
-}
-
-function cerrarModalRecorte() {
-  document.getElementById('modal-recorte').classList.add('hidden');
-  if (cropper) {
-    cropper.destroy();
-    cropper = null;
-  }
 }
 
 async function confirmarRecorte() {
@@ -701,13 +822,18 @@ function construirPaqueteInspeccion() {
     return null;
   }
 
-  const elementosIncompletos = estadoElementos.filter(
+  const resultados = calcularResultados();
+
+  // Validación suave: advierte si hay calificación > 0 con 0 fallas registradas, sin bloquear
+  const elementosSinFallas = estadoElementos.filter(
     (el) => el.calificacion > 0 && el.fallas < 1
   );
-  if (elementosIncompletos.length > 0) {
-    const nombres = elementosIncompletos.map((el) => el.nombre).join(', ');
-    alert(`Los siguientes elementos tienen calificación mayor a 0 y deben tener al menos 1 falla registrada: ${nombres}.`);
-    return null;
+  if (elementosSinFallas.length > 0) {
+    const nombres = elementosSinFallas.map((el) => el.nombre).join(', ');
+    const continuar = confirm(
+      `Aviso: marcaste calificación mayor a 0 en (${nombres}), pero tienen 0 fallas acumuladas en las observaciones.\n\n¿Deseas finalizar de todas formas?`
+    );
+    if (!continuar) return null;
   }
 
   const observacionesSinFoto = hallazgos
@@ -720,7 +846,6 @@ function construirPaqueteInspeccion() {
     return null;
   }
 
-  const resultados = calcularResultados();
   const ahora = new Date();
   const { semana, anioISO } = obtenerSemanaISO(ahora);
   const semanaTexto = `S${String(semana).padStart(2, '0')}`;
@@ -736,6 +861,7 @@ function construirPaqueteInspeccion() {
     return {
       elemento: h.elemento,
       tipo_mosaico: h.tipoMosaico || 'vertical_3',
+      fallas: Math.max(0, Number(h.fallas) || 0),
       descripcion: h.descripcion.trim(),
       fotos: nombresFotos
     };
@@ -793,11 +919,11 @@ async function subirPaqueteAGoogleDrive(paquete) {
     throw new Error('Error de red al conectar con Google Drive.');
   }
 
-    const resultado = await response.json();
-    if (resultado.status !== 'ok') {
-      if (String(resultado.mensaje).includes('no autorizado')) {
-        localStorage.removeItem('token_equipo_aseo');
-      }
+  const resultado = await response.json();
+  if (resultado.status !== 'ok') {
+    if (String(resultado.mensaje).includes('no autorizado')) {
+      localStorage.removeItem('token_equipo_aseo');
+    }
     const error = new Error(resultado.mensaje || 'Error interno en Google Apps Script.');
     if (resultado.status === 'duplicado') {
       error.esDuplicado = true;
@@ -923,23 +1049,60 @@ async function reiniciarFormulario() {
 
   estadoElementos = ELEMENTOS_BASE.map((nombre) => ({ nombre, calificacion: 0, fallas: 0 }));
   hallazgos = [];
+  agregarHallazgo(false, false);
   renderizarElementos();
-  agregarHallazgo(false);
   actualizarResumen();
 }
 
 function configurarEventos() {
   document.getElementById('inspector').addEventListener('input', programarAutoguardado);
   document.querySelectorAll('.estacion-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    seleccionarEstacionUI(btn.dataset.est, true);
+    btn.addEventListener('click', () => {
+      seleccionarEstacionUI(btn.dataset.est, true);
+    });
   });
-});
 
-  document.getElementById('btn-agregar-hallazgo').addEventListener('click', () => agregarHallazgo(true));
+  // Botones agregar observación (arriba, abajo y panel flotante)
+  document.getElementById('btn-agregar-hallazgo').addEventListener('click', () => agregarHallazgo(true, true));
+  document.getElementById('btn-agregar-hallazgo-abajo').addEventListener('click', () => agregarHallazgo(true, true));
+  document.getElementById('btn-float-agregar').addEventListener('click', () => agregarHallazgo(true, true));
+
+  // Panel flotante colapsable
+  const btnToggleFlotante = document.getElementById('btn-toggle-flotante');
+  const cuerpoFlotante = document.getElementById('panel-flotante-cuerpo');
+  btnToggleFlotante.addEventListener('click', () => {
+    const oculto = cuerpoFlotante.classList.toggle('hidden');
+    btnToggleFlotante.textContent = oculto ? 'Panel rápido ▲' : 'Ocultar ▼';
+    btnToggleFlotante.setAttribute('aria-expanded', String(!oculto));
+  });
+
+  document.getElementById('btn-ir-arriba').addEventListener('click', () => {
+    document.getElementById('seccion-evaluacion').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  document.getElementById('btn-ir-abajo').addEventListener('click', () => {
+    document.getElementById('seccion-acciones').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // Modal recorte
   document.getElementById('btn-confirmar-recorte').addEventListener('click', confirmarRecorte);
   document.getElementById('btn-cancelar-recorte').addEventListener('click', cerrarModalRecorte);
 
+  // Modal visor de fotos
+  document.getElementById('btn-cerrar-visor').addEventListener('click', cerrarVisorFoto);
+  document.getElementById('btn-visor-anterior').addEventListener('click', () => {
+    visorEstado.fIdx--;
+    actualizarVisorFoto();
+  });
+  document.getElementById('btn-visor-siguiente').addEventListener('click', () => {
+    visorEstado.fIdx++;
+    actualizarVisorFoto();
+  });
+  document.getElementById('modal-visor').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-visor') cerrarVisorFoto();
+  });
+
+  // Acciones finales
   document.getElementById('btn-guardar-enviar').addEventListener('click', finalizarYEnviar);
   document.getElementById('btn-sincronizar-todo').addEventListener('click', sincronizarPendientes);
   document.getElementById('btn-limpiar').addEventListener('click', async () => {
