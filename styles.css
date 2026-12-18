@@ -665,3 +665,12 @@ textarea {
 .estacion-btn.active {
   box-shadow: 0 0 0 3px var(--primary);
 }
+
+.estacion-btn:disabled {
+  cursor: not-allowed;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'inspeccion-aseo-v11';
+const CACHE_NAME = 'inspeccion-aseo-v12';
 const ASSETS = [
   './',
   './index.html',

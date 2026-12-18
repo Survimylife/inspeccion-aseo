@@ -37,9 +37,11 @@ let estadoElementos = ELEMENTOS_BASE.map((nombre) => ({
   calificacion: 0,
   fallas: 0
 }));
-let hallazgos = [];
 let cropper = null;
 let hallazgoRecorteActual = null;
+let fotoIdEditandoActual = null;
+let fotoOriginalRecorteActual = null;
+let fotosRecortadasCache = new Map();
 let timerAutoguardado = null;
 let visorEstado = { hIdx: null, fIdx: 0 };
 
@@ -52,6 +54,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   inicializarFecha();
 
   const borradorRecuperado = await cargarBorradorLocal();
+  await cargarTodasFotosBorradorEnCache();
+
   if (borradorRecuperado) {
     document.getElementById('inspector').value = borradorRecuperado.inspector || '';
     document.getElementById('estacion').value = borradorRecuperado.estacion || 'T1';
@@ -59,11 +63,25 @@ document.addEventListener('DOMContentLoaded', async () => {
       estadoElementos = borradorRecuperado.elementos;
     }
     if (Array.isArray(borradorRecuperado.hallazgos) && borradorRecuperado.hallazgos.length > 0) {
-      hallazgos = borradorRecuperado.hallazgos.map((h) => ({
-        ...h,
-        fallas: Math.max(0, Number(h.fallas) || 0),
-        colapsado: Boolean(h.colapsado)
-      }));
+      hallazgos = [];
+      for (const h of borradorRecuperado.hallazgos) {
+        const fotosIds = [];
+        for (const f of (h.fotos || [])) {
+          if (typeof f === 'string' && f.startsWith('data:image')) {
+            const nuevoId = `foto_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            await guardarFotoBorrador(nuevoId, f, f);
+            fotosIds.push(nuevoId);
+          } else {
+            fotosIds.push(f);
+          }
+        }
+        hallazgos.push({
+          ...h,
+          fotos: fotosIds,
+          fallas: Math.max(0, Number(h.fallas) || 0),
+          colapsado: Boolean(h.colapsado)
+        });
+      }
     } else {
       inicializarHallazgosPorDefecto();
     }
@@ -169,15 +187,39 @@ function marcarEstacionHechaLocal(estacion, claveSemana = obtenerClaveSemanaActu
 
 function pintarBotonesEstaciones(listaHechas) {
   const setHechas = new Set(listaHechas);
+  const inputEstacion = document.getElementById('estacion');
+  let estacionActual = inputEstacion.value;
+
   document.querySelectorAll('.estacion-btn').forEach((btn) => {
     const est = btn.dataset.est;
-    btn.classList.remove('pendiente', 'completada');
-    if (setHechas.has(est)) {
-      btn.classList.add('completada');
-    } else {
-      btn.classList.add('pendiente');
-    }
+    const estaHecha = setHechas.has(est);
+
+    btn.classList.remove('pendiente', 'completada', 'active');
+    btn.disabled = estaHecha;
+    btn.classList.add(estaHecha ? 'completada' : 'pendiente');
   });
+
+  // Si la estación seleccionada ya está hecha, saltar a la primera pendiente
+  if (setHechas.has(estacionActual)) {
+    const siguientePendiente = ESTACIONES_LISTA.find((est) => !setHechas.has(est));
+    if (siguientePendiente) {
+      inputEstacion.value = siguientePendiente;
+      estacionActual = siguientePendiente;
+    }
+  }
+
+  // Marcar como activa solo si no está bloqueada
+  if (!setHechas.has(estacionActual)) {
+    const btnActivo = document.querySelector(`.estacion-btn[data-est="${estacionActual}"]`);
+    if (btnActivo) btnActivo.classList.add('active');
+  }
+
+  // Deshabilitar Finalizar cuando las 4 estaciones estén completadas
+  const todasListas = ESTACIONES_LISTA.every((est) => setHechas.has(est));
+  const btnFinalizar = document.getElementById('btn-guardar-enviar');
+  if (btnFinalizar) {
+    btnFinalizar.disabled = todasListas;
+  }
 }
 
 function seleccionarEstacionUI(estacion, guardar = true) {
@@ -189,6 +231,16 @@ function seleccionarEstacionUI(estacion, guardar = true) {
   if (guardar) programarAutoguardado();
 }
 
+function reemplazarHechasLocales(listaEstaciones, claveSemana = obtenerClaveSemanaActual().clave) {
+  try {
+    const mapa = JSON.parse(localStorage.getItem('estaciones_hechas_aseo') || '{}');
+    mapa[claveSemana] = Array.from(new Set(listaEstaciones));
+    localStorage.setItem('estaciones_hechas_aseo', JSON.stringify(mapa));
+  } catch (e) {
+    console.error('Error actualizando estado local de estaciones:', e);
+  }
+}
+
 async function actualizarEstadoEstaciones() {
   const { anioISO, semanaTexto, clave } = obtenerClaveSemanaActual();
   const pendientesCola = await obtenerPendientes();
@@ -197,28 +249,30 @@ async function actualizarEstadoEstaciones() {
     .map((p) => p.jsonDatos?.estacion)
     .filter(Boolean);
 
-  const combinadas = new Set([...obtenerHechasLocales(clave), ...hechasCola]);
-  pintarBotonesEstaciones(Array.from(combinadas));
-
   const scriptUrl = localStorage.getItem('script_url_aseo');
   const tokenEquipo = localStorage.getItem('token_equipo_aseo');
-  if (!navigator.onLine || !scriptUrl || !tokenEquipo) return;
 
-  try {
-    const urlConsulta = `${scriptUrl.trim()}?anio=${encodeURIComponent(anioISO)}&semana=${encodeURIComponent(semanaTexto)}&token=${encodeURIComponent(tokenEquipo.trim())}`;
-    const resp = await fetch(urlConsulta);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    if (data.status === 'ok' && Array.isArray(data.hechas)) {
-      data.hechas.forEach((est) => {
-        combinadas.add(est);
-        marcarEstacionHechaLocal(est, clave);
-      });
-      pintarBotonesEstaciones(Array.from(combinadas));
+  // Si hay conexión y credenciales, Google Drive es la fuente de verdad
+  if (navigator.onLine && scriptUrl && tokenEquipo) {
+    try {
+      const urlConsulta = `${scriptUrl.trim()}?anio=${encodeURIComponent(anioISO)}&semana=${encodeURIComponent(semanaTexto)}&token=${encodeURIComponent(tokenEquipo.trim())}&t=${Date.now()}`;
+      const resp = await fetch(urlConsulta, { cache: 'no-store' });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.status === 'ok' && Array.isArray(data.hechas)) {
+          reemplazarHechasLocales(data.hechas, clave);
+          pintarBotonesEstaciones(Array.from(new Set([...data.hechas, ...hechasCola])));
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('No se pudo consultar el estado de estaciones en Drive:', err);
     }
-  } catch (err) {
-    console.warn('No se pudo consultar el estado de estaciones en Drive:', err);
   }
+
+  // Respaldo solo si no hay internet o falló la consulta a Drive
+  const combinadas = new Set([...obtenerHechasLocales(clave), ...hechasCola]);
+  pintarBotonesEstaciones(Array.from(combinadas));
 }
 
 function verificarEstadoRed() {
@@ -242,7 +296,7 @@ function verificarEstadoRed() {
 // =========================================================================
 function abrirDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('InspeccionesAseoDB', 2);
+    const req = indexedDB.open('InspeccionesAseoDB', 3);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
       if (!db.objectStoreNames.contains('pendientes')) {
@@ -251,9 +305,80 @@ function abrirDB() {
       if (!db.objectStoreNames.contains('borrador_actual')) {
         db.createObjectStore('borrador_actual', { keyPath: 'clave' });
       }
+      if (!db.objectStoreNames.contains('fotos_borrador')) {
+        db.createObjectStore('fotos_borrador', { keyPath: 'id' });
+      }
     };
     req.onsuccess = (e) => resolve(e.target.result);
     req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function guardarFotoBorrador(id, originalDataUrl, recortadaDataUrl) {
+  const db = await abrirDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('fotos_borrador', 'readwrite');
+    tx.objectStore('fotos_borrador').put({
+      id,
+      original: originalDataUrl,
+      recortada: recortadaDataUrl
+    });
+    tx.oncomplete = () => {
+      fotosRecortadasCache.set(id, recortadaDataUrl);
+      resolve();
+    };
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function obtenerFotoBorrador(id) {
+  const db = await abrirDB();
+  return new Promise((resolve) => {
+    const tx = db.transaction('fotos_borrador', 'readonly');
+    const req = tx.objectStore('fotos_borrador').get(id);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function eliminarFotoBorrador(id) {
+  const db = await abrirDB();
+  return new Promise((resolve) => {
+    const tx = db.transaction('fotos_borrador', 'readwrite');
+    tx.objectStore('fotos_borrador').delete(id);
+    tx.oncomplete = () => {
+      fotosRecortadasCache.delete(id);
+      resolve();
+    };
+  });
+}
+
+async function cargarTodasFotosBorradorEnCache() {
+  const db = await abrirDB();
+  return new Promise((resolve) => {
+    const tx = db.transaction('fotos_borrador', 'readonly');
+    const req = tx.objectStore('fotos_borrador').getAll();
+    req.onsuccess = () => {
+      fotosRecortadasCache.clear();
+      (req.result || []).forEach((item) => {
+        fotosRecortadasCache.set(item.id, item.recortada);
+      });
+      resolve();
+    };
+    req.onerror = () => resolve();
+  });
+}
+
+async function limpiarBorradorLocal() {
+  const db = await abrirDB();
+  return new Promise((resolve) => {
+    const tx = db.transaction(['borrador_actual', 'fotos_borrador'], 'readwrite');
+    tx.objectStore('borrador_actual').delete('activo');
+    tx.objectStore('fotos_borrador').clear();
+    tx.oncomplete = () => {
+      fotosRecortadasCache.clear();
+      resolve();
+    };
   });
 }
 
@@ -311,15 +436,6 @@ async function cargarBorradorLocal() {
   } catch {
     return null;
   }
-}
-
-async function limpiarBorradorLocal() {
-  const db = await abrirDB();
-  return new Promise((resolve) => {
-    const tx = db.transaction('borrador_actual', 'readwrite');
-    tx.objectStore('borrador_actual').delete('activo');
-    tx.oncomplete = () => resolve();
-  });
 }
 
 async function guardarEnColaLocal(paquete) {
@@ -638,13 +754,14 @@ function renderizarHallazgos() {
 
         <div class="fotos-preview">
           ${h.fotos
-            .map(
-              (foto, fIdx) => `
+            .map((fotoId, fIdx) => {
+              const src = fotosRecortadasCache.get(fotoId) || '';
+              return `
               <div class="${claseThumb}" data-hidx="${idx}" data-fidx="${fIdx}">
-                <img src="${foto}" alt="Foto ${fIdx + 1}" />
+                <img src="${src}" alt="Foto ${fIdx + 1}" />
                 <button type="button" class="btn-del-foto" data-hidx="${idx}" data-fidx="${fIdx}">×</button>
-              </div>`
-            )
+              </div>`;
+            })
             .join('')}
         </div>
       </div>
@@ -786,13 +903,14 @@ function renderizarHallazgos() {
     });
   });
 
-  // Eliminar foto
+  // Al eliminar una foto
   contenedor.querySelectorAll('.btn-del-foto').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const hIdx = Number(e.target.dataset.hidx);
       const fIdx = Number(e.target.dataset.fidx);
-      hallazgos[hIdx].fotos.splice(fIdx, 1);
+      const [fotoIdEliminada] = hallazgos[hIdx].fotos.splice(fIdx, 1);
+      if (fotoIdEliminada) await eliminarFotoBorrador(fotoIdEliminada);
       renderizarHallazgos();
       programarAutoguardado();
     });
@@ -810,6 +928,38 @@ function abrirVisorFoto(hIdx, fIdx) {
   document.getElementById('modal-visor').classList.remove('hidden');
 }
 
+function cerrarVisorFoto() {
+  document.getElementById('modal-visor').classList.add('hidden');
+  document.getElementById('imagen-visor').src = '';
+  visorEstado = { hIdx: null, fIdx: 0 };
+}
+
+function redimensionarImagen(dataUrl, maxLado = 1600, calidad = 0.8) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+      if (width > maxLado || height > maxLado) {
+        if (width >= height) {
+          height = Math.round((height * maxLado) / width);
+          width = maxLado;
+        } else {
+          width = Math.round((width * maxLado) / height);
+          height = maxLado;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', calidad));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 function actualizarVisorFoto() {
   const fotos = hallazgos[visorEstado.hIdx]?.fotos || [];
   if (!fotos.length) {
@@ -818,7 +968,8 @@ function actualizarVisorFoto() {
   }
   const total = fotos.length;
   visorEstado.fIdx = (visorEstado.fIdx + total) % total;
-  document.getElementById('imagen-visor').src = fotos[visorEstado.fIdx];
+  const fotoId = fotos[visorEstado.fIdx];
+  document.getElementById('imagen-visor').src = fotosRecortadasCache.get(fotoId) || '';
   document.getElementById('visor-contador').textContent = `${visorEstado.fIdx + 1} / ${total}`;
 
   const mostrarFlechas = total > 1;
@@ -826,38 +977,53 @@ function actualizarVisorFoto() {
   document.getElementById('btn-visor-siguiente').classList.toggle('hidden', !mostrarFlechas);
 }
 
-function cerrarVisorFoto() {
-  document.getElementById('modal-visor').classList.add('hidden');
-  document.getElementById('imagen-visor').src = '';
-  visorEstado = { hIdx: null, fIdx: 0 };
+function iniciarCropperConDataUrl(dataUrl, aspectRatio) {
+  const img = document.getElementById('imagen-a-recortar');
+  img.src = dataUrl;
+  document.getElementById('modal-recorte').classList.remove('hidden');
+
+  if (cropper) cropper.destroy();
+  cropper = new Cropper(img, {
+    aspectRatio,
+    viewMode: 1,
+    dragMode: 'move',
+    autoCropArea: 0.95,
+    cropBoxResizable: false,
+    cropBoxMovable: false,
+    toggleDragModeOnDblclick: false,
+    responsive: true
+  });
 }
 
-// =========================================================================
-// RECORTE DE FOTOS
-// =========================================================================
 function abrirModalRecorte(file) {
   const hallazgo = hallazgos[hallazgoRecorteActual];
   const configMosaico = TIPOS_MOSAICO[hallazgo?.tipoMosaico] || TIPOS_MOSAICO.vertical_3;
+  fotoIdEditandoActual = null;
 
   const reader = new FileReader();
-  reader.onload = (ev) => {
-    const img = document.getElementById('imagen-a-recortar');
-    img.src = ev.target.result;
-    document.getElementById('modal-recorte').classList.remove('hidden');
-
-    if (cropper) cropper.destroy();
-    cropper = new Cropper(img, {
-      aspectRatio: configMosaico.aspectRatio,
-      viewMode: 1,
-      dragMode: 'move',
-      autoCropArea: 0.95,
-      cropBoxResizable: false,
-      cropBoxMovable: false,
-      toggleDragModeOnDblclick: false,
-      responsive: true
-    });
+  reader.onload = async (ev) => {
+    fotoOriginalRecorteActual = await redimensionarImagen(ev.target.result, 1600, 0.8);
+    iniciarCropperConDataUrl(fotoOriginalRecorteActual, configMosaico.aspectRatio);
   };
   reader.readAsDataURL(file);
+}
+
+async function abrirEdicionFotoActual() {
+  const { hIdx, fIdx } = visorEstado;
+  if (hIdx === null) return;
+  const fotoId = hallazgos[hIdx]?.fotos?.[fIdx];
+  if (!fotoId) return;
+
+  const registro = await obtenerFotoBorrador(fotoId);
+  if (!registro) return;
+
+  cerrarVisorFoto();
+  hallazgoRecorteActual = hIdx;
+  fotoIdEditandoActual = fotoId;
+  fotoOriginalRecorteActual = registro.original || registro.recortada;
+
+  const configMosaico = TIPOS_MOSAICO[hallazgos[hIdx].tipoMosaico] || TIPOS_MOSAICO.vertical_3;
+  iniciarCropperConDataUrl(fotoOriginalRecorteActual, configMosaico.aspectRatio);
 }
 
 function cerrarModalRecorte() {
@@ -866,6 +1032,8 @@ function cerrarModalRecorte() {
     cropper.destroy();
     cropper = null;
   }
+  fotoIdEditandoActual = null;
+  fotoOriginalRecorteActual = null;
 }
 
 async function confirmarRecorte() {
@@ -873,18 +1041,26 @@ async function confirmarRecorte() {
   const hallazgo = hallazgos[hallazgoRecorteActual];
   const configMosaico = TIPOS_MOSAICO[hallazgo.tipoMosaico] || TIPOS_MOSAICO.vertical_3;
 
-  if (hallazgo.fotos.length >= configMosaico.maxFotos) {
-    cerrarModalRecorte();
-    return;
-  }
-
   const canvas = cropper.getCroppedCanvas({
     width: configMosaico.width,
     height: configMosaico.height,
     imageSmoothingQuality: 'high'
   });
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  hallazgo.fotos.push(dataUrl);
+  const recortadaDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+  const originalDataUrl = fotoOriginalRecorteActual || recortadaDataUrl;
+
+  if (fotoIdEditandoActual) {
+    await guardarFotoBorrador(fotoIdEditandoActual, originalDataUrl, recortadaDataUrl);
+  } else {
+    if (hallazgo.fotos.length >= configMosaico.maxFotos) {
+      cerrarModalRecorte();
+      return;
+    }
+    const nuevoId = `foto_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    await guardarFotoBorrador(nuevoId, originalDataUrl, recortadaDataUrl);
+    hallazgo.fotos.push(nuevoId);
+  }
+
   cerrarModalRecorte();
   renderizarHallazgos();
   await guardarBorradorLocal();
@@ -934,8 +1110,9 @@ function construirPaqueteInspeccion() {
 
   const fotosArchivos = [];
   const hallazgosLimpios = hallazgos.map((h, hIdx) => {
-    const nombresFotos = h.fotos.map((dataUrl, fIdx) => {
+    const nombresFotos = h.fotos.map((fotoId, fIdx) => {
       const nombreArchivo = `h${String(hIdx + 1).padStart(2, '0')}_f${String(fIdx + 1).padStart(2, '0')}.jpg`;
+      const dataUrl = fotosRecortadasCache.get(fotoId) || '';
       fotosArchivos.push({ nombreArchivo, dataUrl });
       return nombreArchivo;
     });
@@ -1171,6 +1348,7 @@ function configurarEventos() {
 
   // Modal visor de fotos
   document.getElementById('btn-cerrar-visor').addEventListener('click', cerrarVisorFoto);
+  document.getElementById('btn-editar-foto-visor').addEventListener('click', abrirEdicionFotoActual);
   document.getElementById('btn-visor-anterior').addEventListener('click', () => {
     visorEstado.fIdx--;
     actualizarVisorFoto();
